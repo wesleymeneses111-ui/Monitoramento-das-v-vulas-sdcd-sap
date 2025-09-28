@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard Pro v12 - Alarme SDCD</title>
+    <style>
+        /* O CSS permanece o mesmo da versão anterior, com a adição do estilo para o LED de alarme */
+        @import url('https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500&family=Roboto:wght@300;400;700&display=swap');
+        :root {
+            --color-bg-dark: #1e272e; --color-panel-dark: #2c3a47; --color-border-dark: #4b6584;
+            --color-text-light: #dcdde1; --color-text-medium: #8395a7; --color-text-dark: #2c3a47;
+            --color-primary: #0984e3; --color-ok: #2ecc71; --color-level1: #f1c40f;
+            --color-level2: #e67e22; --color-level3: #e74c3c;
+            --font-main: 'Roboto', sans-serif; --font-mono: 'Roboto Mono', monospace;
+            --scada-bg: #d2dae2; --scada-text: #2d3436;
+        }
+        body { font-family: var(--font-main); background-color: var(--color-bg-dark); color: var(--color-text-light); margin: 0; padding: 15px; height: 100vh; overflow: hidden; box-sizing: border-box; }
+        .view-container { display: none; height: 100%; width: 100%; }
+        .view-container.active { display: grid; }
+        #predictive-view.active { grid-template-columns: 300px 1fr 400px; gap: 15px; }
+        #scada-view.active { display: flex; align-items: center; justify-content: center; background-color: var(--scada-bg); padding: 0; }
+        .panel { background-color: var(--color-panel-dark); border-radius: 8px; border: 1px solid var(--color-border-dark); display: flex; flex-direction: column; overflow: hidden; }
+        .panel-header { padding: 12px 15px; font-weight: 700; border-bottom: 1px solid var(--color-border-dark); background-color: rgba(0,0,0,0.1); }
+        .panel-content { padding: 15px; overflow-y: auto; flex-grow: 1; }
+        .tab-header { display: flex; background-color: var(--color-bg-dark); }
+        .tab-button { flex: 1; padding: 10px; background-color: transparent; border: none; color: var(--color-text-medium); cursor: pointer; font-size: 1em; font-weight: 700; border-bottom: 3px solid transparent; }
+        .tab-button.active { color: var(--color-primary); border-bottom-color: var(--color-primary); }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+        .fleet-list ul { list-style-type: none; padding: 0; margin: 0; }
+        .fleet-list li { display: flex; align-items: center; gap: 10px; padding: 12px 10px; border-radius: 6px; cursor: pointer; transition: background-color 0.2s ease; }
+        .fleet-list li:hover { background-color: rgba(255,255,255,0.05); }
+        .fleet-list li.active { background-color: var(--color-primary); }
+        .status-dot { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0;}
+        .valve-details { display: flex; flex-direction: column; }
+        .valve-tag { font-weight: 700; }
+        .valve-location { font-size: 0.8em; color: var(--color-text-medium); }
+        .fleet-list li.active .valve-location { color: rgba(255,255,255,0.7); }
+        .topic-tree ul { list-style-type: none; padding-left: 15px; margin-top: 10px; }
+        .topic-tree li { padding: 6px 0; cursor: pointer; transition: color 0.2s ease; }
+        .topic-tree li:hover { color: var(--color-primary); }
+        .topic-tree .folder::before { content: '📁 '; }
+        .topic-tree .topic::before { content: '📄 '; }
+        .topic-tree .topic-active { color: var(--color-primary); font-weight: 700; }
+        .main-panel-content { display: flex; flex-direction: column; gap: 15px; }
+        .metrics-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 15px; }
+        .metric-card { background-color: var(--color-bg-dark); border: 1px solid var(--color-border-dark); text-align: center; padding: 15px; border-radius: 6px; }
+        .metric-card h3 { margin: 0 0 8px 0; color: var(--color-text-medium); font-size: 0.9em; text-transform: uppercase; }
+        .metric-card .value { font-size: 2em; font-weight: 700; }
+        .metric-card .unit { font-size: 0.8em; color: var(--color-text-medium); }
+        .alert-section { padding: 15px; border-radius: 6px; transition: background-color 0.5s ease; }
+        .alert-section h2 { margin: 0 0 10px 0; font-size: 1.2em; }
+        .alert-details p { margin: 4px 0; font-size: 0.9em; }
+        .alert-details strong { color: rgba(255,255,255,0.7); }
+        .chart-card { background-color: var(--color-bg-dark); padding: 15px; border-radius: 6px; border: 1px solid var(--color-border-dark); }
+        .bar-chart { position: relative; height: 160px; display: flex; align-items: flex-end; justify-content: space-around; gap: 2px; }
+        .bar-wrapper { flex: 1; display: flex; flex-direction: column; align-items: center; position: relative; height: 100%; justify-content: flex-end;}
+        .bar { width: 80%; background-color: var(--color-primary); transition: height 0.5s ease; cursor: pointer; }
+        .bar-label { font-size: 10px; color: var(--color-text-medium); margin-top: 5px; }
+        .tooltip { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); margin-bottom: 8px; background-color: #000; color: #fff; padding: 5px 8px; border-radius: 4px; font-size: 12px; white-space: nowrap; opacity: 0; transition: opacity 0.2s; pointer-events: none; }
+        .bar-wrapper:hover .tooltip { opacity: 1; }
+        .controls { padding-top: 15px; }
+        .sim-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .sim-buttons button { padding: 10px; border: none; border-radius: 4px; cursor: pointer; color: var(--color-text-dark); font-weight: 700; transition: transform 0.1s ease; }
+        .sim-buttons button:active { transform: scale(0.95); }
+        .message-log ul { list-style-type: none; padding: 0; margin: 0; }
+        .message-log li { font-family: var(--font-mono); font-size: 0.85em; padding: 10px; border-bottom: 1px solid var(--color-border-dark); }
+        .log-topic { color: var(--color-primary); font-weight: 500; }
+        .log-payload { color: #f1c40f; white-space: pre-wrap; word-break: break-all; font-size: 0.9em; }
+        .log-time { color: var(--color-text-medium); font-size: 0.8em; display: block; margin-top: 5px; }
+        .sap-integration-panel { font-size: 0.9em; }
+        .sap-status p { margin: 5px 0; }
+        .status-ok { color: var(--color-ok); }
+        .status-pending { color: var(--color-level1); }
+        .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid rgba(255,255,255,.3); border-radius: 50%; border-top-color: #fff; animation: spin 1s ease-in-out infinite; margin-right: 5px; vertical-align: middle; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        #btn-normal { background-color: var(--color-ok); }
+        #btn-level1 { background-color: var(--color-level1); }
+        #btn-level2 { background-color: var(--color-level2); }
+        #btn-level3 { background-color: var(--color-level3); }
+        .scada-container { background-color: var(--scada-bg); width: 100%; height: 100%; box-sizing: border-box; display: flex; justify-content: center; align-items: center; }
+        .scada-svg { width: 95%; height: 95%; }
+        .scada-valve { cursor: pointer; transition: fill 0.3s ease; }
+        .scada-valve-label { font-family: var(--font-mono); font-size: 14px; fill: var(--scada-text); }
+        .faceplate { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 300px; background-color: #f1f2f6; border: 4px solid #718093; box-shadow: 0 10px 30px rgba(0,0,0,0.5); display: none; color: var(--scada-text); z-index: 1001; }
+        .faceplate-header { background-color: #718093; color: white; padding: 10px; font-weight: 700; display: flex; justify-content: space-between; align-items: center; }
+        .faceplate-close { cursor: pointer; font-size: 1.2em; }
+        .faceplate-content { padding: 15px; }
+        .faceplate-row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #ced6e0; }
+        .faceplate-value { font-weight: 700; }
+        .faceplate-status-dot { width: 16px; height: 16px; border-radius: 50%; }
+        .view-toggle { position: fixed; top: 25px; right: 25px; z-index: 1000; background-color: var(--color-primary); color: white; border: none; padding: 10px 15px; border-radius: 6px; font-weight: 700; cursor: pointer; }
+        
+        /* NOVO: Estilos do LED de Alarme */
+        #scada-alarm-led {
+            fill: #576574; /* Cor 'desligado' */
+            stroke: #2d3436;
+            stroke-width: 1;
+            transition: fill 0.5s;
+        }
+        #scada-alarm-led.alarm-active {
+            fill: var(--color-level3);
+            animation: flash 1s infinite;
+        }
+        @keyframes flash {
+            50% { opacity: 0.2; }
+        }
+    </style>
+</head>
+<body>
+    <button class="view-toggle" id="view-toggle-btn">Mudar para Visão Operacional (SDCD)</button>
+
+    <div class="view-container active" id="predictive-view">
+        <div class="panel">
+            <div class="tab-header">
+                <button class="tab-button active" data-tab="fleet">Frota</button>
+                <button class="tab-button" data-tab="topics">MQTT Topics</button>
+            </div>
+            <div class="panel-content fleet-list tab-content active" id="tab-fleet"><ul id="fleet-list-container"></ul></div>
+            <div class="panel-content topic-tree tab-content" id="tab-topics">
+                <ul> <li class="folder">spBv1.0
+                    <ul> <li class="folder">REPLAN
+                        <ul> <li class="topic" data-topic="BIRTH">BIRTH</li> <li class="topic" data-topic="DATA">DATA</li> <li class="topic" data-topic="DEATH">DEATH</li> </ul>
+                    </li> </ul>
+                </li> </ul>
+            </div>
+        </div>
+        <div class="panel">
+             <div class="panel-header" id="main-panel-header">Selecione uma Válvula na Frota</div>
+             <div class="panel-content main-panel-content">
+                <div class="alert-section" id="alert-box"> <h2 id="alert-title"></h2> <div class="alert-details"> <p id="alert-diagnostic"></p> <p id="alert-action"></p> </div> </div>
+                <div class="metrics-grid">
+                    <div class="metric-card"> <h3>Vibração</h3> <p class="value" id="vibration-value">--</p> </div>
+                    <div class="metric-card"> <h3>Umidade</h3> <p class="value" id="humidity-value">--</p> </div>
+                    <div class="metric-card"> <h3>Torque</h3> <p class="value" id="torque-value">--</p> </div>
+                </div>
+                <div class="chart-card"> <div class="bar-chart" id="chart-container"></div> </div>
+                <div class="controls"> <div class="sim-buttons">
+                    <button id="btn-normal">Normal</button> <button id="btn-level1">Alerta 1</button>
+                    <button id="btn-level2">Alerta 2</button> <button id="btn-level3">Alerta 3</button>
+                </div> </div>
+             </div>
+        </div>
+        <div class="panel">
+            <div class="panel-header">Integração SAP</div>
+            <div class="panel-content sap-integration-panel"> <div class="sap-status" id="sap-status-content"></div> </div>
+            <div class="panel-header">Live Message Log</div>
+            <div class="panel-content message-log"> <ul id="log-list"></ul> </div>
+        </div>
+    </div>
+
+    <div class="view-container" id="scada-view">
+        <div class="scada-container">
+            <svg class="scada-svg" viewBox="0 0 1200 800">
+                <rect x="0" y="0" width="1200" height="40" fill="#a4b0be"/>
+                <text x="600" y="25" text-anchor="middle" font-size="18" font-weight="bold" fill="#2d3436">SDCD - ÁREA DE TRANSFERÊNCIA E ESTOCAGEM</text>
+                
+                <circle id="scada-alarm-led" cx="1160" cy="20" r="12"/>
+                <text x="1115" y="25" text-anchor="end" font-size="14" font-weight="bold" fill="#2d3436">ALARME GERAL</text>
+                
+                <rect x="50" y="100" width="150" height="200" fill="#dfe4ea" stroke="#576574" stroke-width="2"/>
+                <text x="125" y="290" text-anchor="middle" font-size="16" fill="#2d3436">TQ-1502</text>
+                <rect x="200" y="150" width="950" height="20" fill="#a4b0be"/>
+                <g class="scada-valve" data-valve-id="VS-112" transform="translate(250, 160)"> <path d="M0 -10 L20 -25 L20 5 L0 20 Z" stroke="#2d3436" stroke-width="2"/> <path d="M0 -10 L-20 -25 L-20 5 L0 20 Z" stroke="#2d3436" stroke-width="2"/> <rect x="-5" y="-35" width="10" height="25" fill="#576574"/> </g>
+                <text class="scada-valve-label" x="260" y="140">VS-112</text>
+                <g class="scada-valve" data-valve-id="VC-309" transform="translate(450, 160)"> <path d="M0 -10 L20 -25 L20 5 L0 20 Z" stroke="#2d3436" stroke-width="2"/> <path d="M0 -10 L-20 -25 L-20 5 L0 20 Z" stroke="#2d3436" stroke-width="2"/> <rect x="-5" y="-35" width="10" height="25" fill="#576574"/> </g>
+                <text class="scada-valve-label" x="460" y="140">VC-309</text>
+                <g class="scada-valve" data-valve-id="VB-751" transform="translate(650, 160)"> <path d="M0 -10 L20 -25 L20 5 L0 20 Z" stroke="#2d3436" stroke-width="2"/> <path d="M0 -10 L-20 -25 L-20 5 L0 20 Z" stroke="#2d3436" stroke-width="2"/> <rect x="-5" y="-35" width="10" height="25" fill="#576574"/> </g>
+                <text class="scada-valve-label" x="660" y="140">VB-751</text>
+                <g class="scada-valve" data-valve-id="PSV-501" transform="translate(850, 160)"> <path d="M0 -10 L20 -25 L20 5 L0 20 Z" stroke="#2d3436" stroke-width="2"/> <path d="M0 -10 L-20 -25 L-20 5 L0 20 Z" stroke="#2d3436" stroke-width="2"/> <rect x="-5" y="-35" width="10" height="25" fill="#576574"/> </g>
+                <text class="scada-valve-label" x="860" y="140">PSV-501</text>
+                <g class="scada-valve" data-valve-id="XV-900" transform="translate(1050, 160)"> <path d="M0 -10 L20 -25 L20 5 L0 20 Z" stroke="#2d3436" stroke-width="2"/> <path d="M0 -10 L-20 -25 L-20 5 L0 20 Z" stroke="#2d3436" stroke-width="2"/> <rect x="-5" y="-35" width="10" height="25" fill="#576574"/> </g>
+                <text class="scada-valve-label" x="1060" y="140">XV-900</text>
+            </svg>
+        </div>
+    </div>
+
+    <div class="faceplate" id="faceplate">
+        <div class="faceplate-header"> <span id="faceplate-title">VÁLVULA</span> <span class="faceplate-close" id="faceplate-close-btn">✖</span> </div>
+        <div class="faceplate-content">
+            <div class="faceplate-row"><span>Status Operacional:</span><span class="faceplate-value" id="faceplate-status">FECHADA</span></div>
+            <div class="faceplate-row"><span>Comando:</span><span class="faceplate-value">AUTO</span></div>
+            <div class="faceplate-row"><span>Corrente Motor:</span><span class="faceplate-value">5.2 A</span></div>
+            <div class="faceplate-row"><span>Status Preditivo:</span><span class="faceplate-value" style="display:flex; align-items:center; gap: 8px;"><div class="faceplate-status-dot" id="faceplate-predictive-dot"></div> <span id="faceplate-predictive-text">NORMAL</span></span></div>
+        </div>
+    </div>
+
+    <script>
+        // ... Todo o JS da V11 está aqui, com modificações para o Alarme ...
+        const fleetData = { "VS-112": { location: "Pátio Leste, Setor 04", model: "Rotork IQ3", statusLevel: 3, alerts: [ { level: 3, color: 'var(--color-level3)', title: 'Alerta Nível 3', diagnostic: 'Contaminação por umidade.', action: 'Inspecionar em 48h.', values: { vibration: 7.8, humidity: 85, torque: 52 }, chartData: [ {time: "17:30", value: 5.5}, {time: "18:00", value: 6.2} ] }, { level: 2, color: 'var(--color-level2)', title: 'Alerta Nível 2', diagnostic: 'Desgaste moderado.', action: 'Criar O.S.', values: { vibration: 4.5, humidity: 25, torque: 35 }, chartData: [ {time: "15:00", value: 2.5}, {time: "15:30", value: 3.2} ] }, { level: 1, color: 'var(--color-level1)', title: 'Alerta Nível 1', diagnostic: 'Início de atrito.', action: 'Agendar lubrificação.', values: { vibration: 1.8, humidity: 18, torque: 24 }, chartData: [ {time: "12:30", value: 1.6}, {time: "13:00", value: 1.5} ] }, { level: 0, color: 'var(--color-ok)', title: 'Status: Normal', diagnostic: 'Nenhum problema.', action: 'Monitorar.', values: { vibration: 1.5, humidity: 15, torque: 20 }, chartData: [ {time: "10:00", value: 1.2}, {time: "10:30", value: 1.3} ] } ] }, "VC-309": { location: "Unid. Craqueamento", model: "Flowserve", statusLevel: 1, alerts: [ { level: 3, color: 'var(--color-level3)', title: 'Alerta Nível 3', diagnostic: 'Falha iminente.', action: 'Planejar parada.', values: { vibration: 6.5, humidity: 40, torque: 55 }, chartData: [ {time: "16:00", value: 6.2}, {time: "16:30", value: 6.5} ] }, { level: 2, color: 'var(--color-level2)', title: 'Alerta Nível 2', diagnostic: 'Sinais de cavitação.', action: 'Inspecionar processo.', values: { vibration: 5.1, humidity: 23, torque: 48 }, chartData: [ {time: "14:00", value: 4.8}, {time: "14:30", value: 5.1} ] }, { level: 1, color: 'var(--color-level1)', title: 'Alerta Nível 1', diagnostic: 'Vibração elevada.', action: 'Monitorar.', values: { vibration: 3.5, humidity: 22, torque: 45 }, chartData: [ {time: "12:30", value: 3.1}, {time: "13:00", value: 3.3} ] }, { level: 0, color: 'var(--color-ok)', title: 'Status: Normal', diagnostic: 'Nenhum problema.', action: 'Monitorar.', values: { vibration: 2.1, humidity: 20, torque: 40 }, chartData: [ {time: "10:00", value: 2.0}, {time: "10:30", value: 2.1} ] } ] }, "VB-751": { location: "Linha de Nafta", model: "Rotork IQ3", statusLevel: 0, alerts: [ { level: 3, color: 'var(--color-level3)', title: 'Alerta Nível 3', diagnostic: 'Risco de travamento.', action: 'Intervenção em 72h.', values: { vibration: 2.5, humidity: 18, torque: 35 }, chartData: [ {time: "13:00", value: 2.2}, {time: "13:30", value: 2.5} ] }, { level: 2, color: 'var(--color-level2)', title: 'Alerta Nível 2', diagnostic: 'Atrito na haste.', action: 'Agendar lubrificação.', values: { vibration: 1.5, humidity: 15, torque: 28 }, chartData: [ {time: "12:00", value: 1.3}, {time: "12:30", value: 1.5} ] }, { level: 1, color: 'var(--color-level1)', title: 'Alerta Nível 1', diagnostic: 'Leve aumento de torque.', action: 'Observar.', values: { vibration: 1.0, humidity: 13, torque: 22 }, chartData: [ {time: "11:00", value: 0.9}, {time: "11:30", value: 1.0} ] }, { level: 0, color: 'var(--color-ok)', title: 'Status: Normal', diagnostic: 'Nenhum problema.', action: 'Monitorar.', values: { vibration: 0.8, humidity: 12, torque: 18 }, chartData: [ {time: "10:00", value: 0.7}, {time: "10:30", value: 0.8} ] } ] }, "PSV-501": { location: "Sistema de Drenagem", model: "AUMA", statusLevel: 2, alerts: [ { level: 3, color: 'var(--color-level3)', title: 'Alerta Nível 3', diagnostic: 'Corrosão severa.', action: 'Planejar troca.', values: { vibration: 3.5, humidity: 55, torque: 75 }, chartData: [ {time: "16:00", value: 3.1}, {time: "16:30", value: 3.5} ] }, { level: 2, color: 'var(--color-level2)', title: 'Alerta Nível 2', diagnostic: 'Aumento de torque.', action: 'Agendar O.S.', values: { vibration: 2.5, humidity: 40, torque: 65 }, chartData: [ {time: "15:00", value: 2.2}, {time: "15:30", value: 2.5} ] }, { level: 1, color: 'var(--color-level1)', title: 'Alerta Nível 1', diagnostic: 'Sinais de corrosão.', action: 'Observar.', values: { vibration: 1.4, humidity: 35, torque: 55 }, chartData: [ {time: "11:00", value: 1.3}, {time: "11:30", value: 1.4} ] }, { level: 0, color: 'var(--color-ok)', title: 'Status: Normal', diagnostic: 'Nenhum problema.', action: 'Monitorar.', values: { vibration: 1.2, humidity: 28, torque: 50 }, chartData: [ {time: "10:00", value: 1.1}, {time: "10:30", value: 1.2} ] } ] }, "XV-900": { location: "Tanque TQ-1502", model: "Rotork IQ3", statusLevel: 0, alerts: [ { level: 3, color: 'var(--color-level3)', title: 'Alerta Nível 3', diagnostic: 'Risco de falha no motor.', action: 'Agendar troca do motor.', values: { vibration: 2.8, humidity: 25, torque: 38 }, chartData: [ {time: "13:00", value: 2.5}, {time: "13:30", value: 2.8} ] }, { level: 2, color: 'var(--color-level2)', title: 'Alerta Nível 2', diagnostic: 'Aquecimento do motor.', action: 'Verificar ventilação.', values: { vibration: 1.8, humidity: 18, torque: 29 }, chartData: [ {time: "12:00", value: 1.6}, {time: "12:30", value: 1.8} ] }, { level: 1, color: 'var(--color-level1)', title: 'Alerta Nível 1', diagnostic: 'Anomalia elétrica.', action: 'Observar corrente.', values: { vibration: 1.2, humidity: 15, torque: 25 }, chartData: [ {time: "11:00", value: 1.1}, {time: "11:30", value: 1.2} ] }, { level: 0, color: 'var(--color-ok)', title: 'Status: Normal', diagnostic: 'Nenhum problema.', action: 'Monitorar.', values: { vibration: 1.1, humidity: 14, torque: 22 }, chartData: [ {time: "10:00", value: 1.0}, {time: "10:30", value: 1.1} ] } ] } };
+        const dom = { predictiveView: document.getElementById('predictive-view'), scadaView: document.getElementById('scada-view'), viewToggleBtn: document.getElementById('view-toggle-btn'), fleetList: document.getElementById('fleet-list-container'), mainPanelHeader: document.getElementById('main-panel-header'), alertBox: document.getElementById('alert-box'), alertTitle: document.getElementById('alert-title'), alertDiagnostic: document.getElementById('alert-diagnostic'), alertAction: document.getElementById('alert-action'), vibrationValue: document.getElementById('vibration-value'), humidityValue: document.getElementById('humidity-value'), torqueValue: document.getElementById('torque-value'), logList: document.getElementById('log-list'), chartContainer: document.getElementById('chart-container'), sapStatus: document.getElementById('sap-status-content'), topicElements: document.querySelectorAll('.topic'), tabButtons: document.querySelectorAll('.tab-button'), tabContents: document.querySelectorAll('.tab-content'), scadaValves: document.querySelectorAll('.scada-valve'), faceplate: document.getElementById('faceplate'), faceplateTitle: document.getElementById('faceplate-title'), faceplateCloseBtn: document.getElementById('faceplate-close-btn'), faceplatePredictiveDot: document.getElementById('faceplate-predictive-dot'), faceplatePredictiveText: document.getElementById('faceplate-predictive-text'), scadaAlarmLed: document.getElementById('scada-alarm-led'), };
+        let activeValveId = null; let isPredictiveView = true;
+
+        function switchTab(tabId) { dom.tabContents.forEach(c => c.classList.toggle('active', c.id === `tab-${tabId}`)); dom.tabButtons.forEach(b => b.classList.toggle('active', b.dataset.tab === tabId)); }
+        function renderFleetList() { dom.fleetList.innerHTML = ''; for (const valveId in fleetData) { const valve = fleetData[valveId]; const li = document.createElement('li'); li.dataset.valveId = valveId; const statusDot = document.createElement('div'); statusDot.className = 'status-dot'; const currentAlert = valve.alerts.find(a => a.level === valve.statusLevel) || valve.alerts[0]; statusDot.style.backgroundColor = currentAlert.color; const details = document.createElement('div'); details.className = 'valve-details'; details.innerHTML = `<span class="valve-tag">${valveId}</span><span class="valve-location">${valve.location}</span>`; li.appendChild(statusDot); li.appendChild(details); dom.fleetList.appendChild(li); } document.querySelectorAll('.fleet-list li').forEach(li => li.addEventListener('click', () => selectValve(li.dataset.valveId))); }
+        function selectValve(valveId) { if (activeValveId === valveId && isPredictiveView) return; activeValveId = valveId; document.querySelectorAll('.fleet-list li').forEach(li => li.classList.toggle('active', li.dataset.valveId === valveId)); const valve = fleetData[valveId]; dom.mainPanelHeader.textContent = `Painel de Monitoramento: Válvula ${valveId}`; updateUI(valveId, valve.statusLevel); }
+        function updateUI(valveId, alertLevel) { const valve = fleetData[valveId]; const alert = valve.alerts.find(a => a.level === alertLevel) || valve.alerts[0]; dom.alertBox.style.backgroundColor = alert.color; dom.alertTitle.textContent = alert.title; dom.alertDiagnostic.innerHTML = `<strong>Diagnóstico:</strong> ${alert.diagnostic}`; dom.alertAction.innerHTML = `<strong>Ação:</strong> ${alert.action}`; dom.vibrationValue.innerHTML = `${alert.values.vibration} <span class="unit">mm/s</span>`; dom.humidityValue.innerHTML = `${alert.values.humidity} <span class="unit">%</span>`; dom.torqueValue.innerHTML = `${alert.values.torque} <span class="unit">Nm</span>`; updateChart(alert.chartData, alert.color); updateSapStatus(alertLevel); updateScadaView(); }
+        function simulateAlert(level) { if (!activeValveId) { alert("Selecione uma válvula na aba 'Frota' primeiro."); return; } const valve = fleetData[activeValveId]; const alertExists = valve.alerts.find(a => a.level === level); if (!alertExists) { alert(`Nível de alerta ${level} não definido para a válvula ${activeValveId}.`); return; } valve.statusLevel = level; updateUI(activeValveId, level); renderFleetList(); addMessageToLog(`spBv1.0/REPLAN/DATA/${activeValveId}`, { timestamp: new Date().toISOString(), metrics: [ { name: "Alerta Simulado", value: level } ] }); }
+        function addMessageToLog(topic, payload) { const li = document.createElement('li'); const time = new Date().toLocaleTimeString('pt-BR'); li.innerHTML = `<div class="log-topic">${topic}</div><div class="log-payload">${JSON.stringify(payload, null, 2)}</div><div class="log-time">${time}</div>`; dom.logList.prepend(li); if (dom.logList.children.length > 50) dom.logList.removeChild(dom.logList.lastChild); }
+        function updateChart(data, color) { dom.chartContainer.innerHTML = ''; const allValues = Object.values(fleetData).flatMap(v => v.alerts.flatMap(a => a.chartData.map(p => p.value))); const maxValue = Math.max(...allValues) * 1.1; data.forEach(point => { const wrapper = document.createElement('div'); wrapper.className = 'bar-wrapper'; const bar = document.createElement('div'); bar.className = 'bar'; bar.style.height = `${(point.value / maxValue) * 100}%`; bar.style.backgroundColor = color; const tooltip = document.createElement('span'); tooltip.className = 'tooltip'; tooltip.textContent = `${point.value} mm/s`; const label = document.createElement('span'); label.className = 'bar-label'; label.textContent = point.time; wrapper.appendChild(tooltip); wrapper.appendChild(bar); wrapper.appendChild(label); dom.chartContainer.appendChild(wrapper); }); }
+        function updateSapStatus(level) { dom.sapStatus.innerHTML = ''; let statusHTML = ''; if (level < 2) { statusHTML = `<p class="status-pending">ℹ️ Nenhuma ação SAP necessária.</p>`; } else if (level == 2) { statusHTML = `<p class="status-pending">⏳ Aguardando janela para criar O.S.</p>`; } else if (level == 3) { statusHTML = `<p class="status-pending"><span class="spinner"></span>Processando SAP...</p>`; setTimeout(() => { const osNumber = Math.floor(Math.random() * (45009999 - 45001000 + 1)) + 45001000; dom.sapStatus.innerHTML = `<p class="status-ok">✅ O.S. #${osNumber} criada.</p><p class="status-ok">✅ Peças confirmadas.</p><p>ℹ️ Notificação enviada ao GPI.</p>`; }, 2000); } dom.sapStatus.innerHTML = statusHTML; }
+        function handleTopicClick(event) { if (!activeValveId) { alert("Selecione uma válvula na aba 'Frota' primeiro."); return; } const topicName = event.currentTarget.dataset.topic; let topic = `spBv1.0/REPLAN/${topicName}/${activeValveId}`; let payload = { timestamp: new Date().toISOString() }; addMessageToLog(topic, payload); }
+        function toggleView() { isPredictiveView = !isPredictiveView; dom.predictiveView.classList.toggle('active', isPredictiveView); dom.scadaView.classList.toggle('active', !isPredictiveView); dom.viewToggleBtn.textContent = isPredictiveView ? 'Mudar para Visão SDCD' : 'Mudar para Visão Preditiva'; }
+        function updateScadaView() { let isAnyValveInAlarm = false; dom.scadaValves.forEach(valveEl => { const valveId = valveEl.dataset.valveId; const valveData = fleetData[valveId]; const currentAlert = valveData.alerts.find(a => a.level === valveData.statusLevel) || valveData.alerts[0]; valveEl.querySelectorAll('path').forEach(p => p.style.fill = currentAlert.color); if (valveData.statusLevel === 3) { isAnyValveInAlarm = true; } }); dom.scadaAlarmLed.classList.toggle('alarm-active', isAnyValveInAlarm); }
+        function openFaceplate(valveId) { const valve = fleetData[valveId]; const alert = valve.alerts.find(a => a.level === valve.statusLevel) || valve.alerts[0]; dom.faceplateTitle.textContent = `VÁLVULA ${valveId}`; dom.faceplatePredictiveDot.style.backgroundColor = alert.color; dom.faceplatePredictiveText.textContent = alert.title.replace('Alerta Nível ', 'NÍVEL ').replace('Status: ',''); dom.faceplate.style.display = 'block'; }
+        
+        dom.tabButtons.forEach(button => button.addEventListener('click', () => switchTab(button.dataset.tab)));
+        document.getElementById('btn-normal').addEventListener('click', () => simulateAlert(0));
+        document.getElementById('btn-level1').addEventListener('click', () => simulateAlert(1));
+        document.getElementById('btn-level2').addEventListener('click', () => simulateAlert(2));
+        document.getElementById('btn-level3').addEventListener('click', () => simulateAlert(3));
+        dom.topicElements.forEach(el => el.addEventListener('click', handleTopicClick));
+        dom.viewToggleBtn.addEventListener('click', toggleView);
+        dom.scadaValves.forEach(el => el.addEventListener('click', () => openFaceplate(el.dataset.valveId)));
+        dom.faceplateCloseBtn.addEventListener('click', () => dom.faceplate.style.display = 'none');
+        
+        // Carga Inicial
+        renderFleetList();
+        updateScadaView();
+    </script>
+</body>
+</html>
